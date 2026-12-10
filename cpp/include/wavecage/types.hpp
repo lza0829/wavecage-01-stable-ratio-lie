@@ -20,7 +20,7 @@ struct CaseSpec {
   double amp = 0.1;
   double mode = 1.0;
   bool force_oob = false;       // deliberate out-of-range write for drills
-  bool ignore_cfl_gate = false; // skip stability veto (bad path)
+  bool ignore_cfl_gate = false; // 坏路径请求旁路稳定比门；仅记录意图，门闩不再因此放行
   double err_limit = 5e-3;
   double energy_drift_limit = 5e-2;
   double cfl_limit = 1.0;
@@ -47,6 +47,8 @@ struct RunReport {
   double elapsed_ms = 0.0;
   bool asan_build = false;
   bool oob_triggered = false;
+  bool cfl_blown = false;        // 推进后轮廓是否炸态（非有限值或峰值相对初态爆涨）
+  bool cfl_bypass_asked = false; // 该工况是否请求过稳定比旁路（坏路径证据，仅记录）
   std::vector<double> final_u;
   GateResult gate_cfl;
   GateResult gate_energy;

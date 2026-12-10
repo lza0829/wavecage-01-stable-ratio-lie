@@ -510,3 +510,73 @@ body {
   .foot { grid-column: 1; grid-template-columns: 1fr; }
   .foot section + section { border-left: none; border-top: 1px solid #cfc8bc; }
 }
+
+/* —— 工况灯点 / 整包徽标 —— */
+.case-mark {
+  float: right;
+  font-style: normal;
+  font-size: 0.72rem;
+  color: #7f9789;
+  letter-spacing: 0.05em;
+}
+.case-mark.m-ok { color: var(--filament); }
+.case-mark.m-bad { color: #e36a6a; }
+
+.pkg-badge {
+  font-size: 0.8rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--mute);
+}
+.pkg-badge.pkg-ok { color: var(--ok); border-color: #9dceb6; }
+.pkg-badge.pkg-bad { color: var(--bad); border-color: #e0a8a8; }
+
+/* —— 炸态弦床 —— */
+.string-stage.stage-blown {
+  border-color: #e0a8a8;
+  box-shadow: inset 0 0 38px rgba(227, 106, 106, 0.28);
+}
+.string-stage.stage-blown .wave-svg path {
+  stroke: #e36a6a;
+  filter: drop-shadow(0 0 6px rgba(227, 106, 106, 0.55));
+}
+.blown-flag {
+  font-size: 0.78rem;
+  color: #ffb3b3;
+  background: rgba(227, 106, 106, 0.14);
+  border: 1px solid #7a3f3f;
+  padding: 0.4rem 0.55rem;
+}
+
+/* —— 可核记录列表 —— */
+.records h4 {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+  color: var(--mute);
+}
+.record-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+}
+.record-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  padding: 0.25rem 0.4rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-left-width: 3px;
+}
+.record-list li.r-ok { border-left-color: var(--ok); }
+.record-list li.r-bad { border-left-color: var(--bad); }
+.record-list .rt {
+  font-family: "Syne", monospace;
+  color: var(--mute);
+  min-width: 11.5rem;
+}

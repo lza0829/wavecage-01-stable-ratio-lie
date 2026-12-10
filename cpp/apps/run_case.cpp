@@ -30,6 +30,8 @@ static void print_kv(const wavecage::RunReport& r, const wavecage::CaseSpec& c) 
   std::cout << "耗时通过=" << (r.gate_time.ok ? "是" : "否") << "\n";
   std::cout << "净化编译=" << (r.asan_build ? "是" : "否") << "\n";
   std::cout << "越界写=" << (r.oob_triggered ? "是" : "否") << "\n";
+  std::cout << "轮廓炸态=" << (r.cfl_blown ? "是" : "否") << "\n";
+  std::cout << "旁路请求=" << (r.cfl_bypass_asked ? "是" : "否") << "\n";
   std::cout << "格点数=" << r.final_u.size() << "\n";
   std::cout << "摘要=" << r.summary_zh << "\n";
   std::cout << "位移表=";

@@ -26,12 +26,18 @@ RunReport run_case(const CaseSpec& spec, double time_limit_ms, bool asan_build) 
   g.allocate(spec.interior_points, spec.length, spec.boundary);
   rep.dx = g.dx;
   rep.cfl = compute_cfl(spec.wave_speed, spec.dt, g.dx);
+  rep.cfl_bypass_asked = spec.ignore_cfl_gate;
   rep.gate_cfl = check_cfl(rep.cfl, spec.cfl_limit, spec.ignore_cfl_gate);
 
   if (spec.init_kind == "sine") {
     init_sine(g, spec.amp, spec.mode);
   } else {
     init_pluck(g, spec.amp);
+  }
+
+  double peak0 = 0.0;
+  for (int i = 1; i <= g.n; ++i) {
+    peak0 = std::max(peak0, std::abs(g.u[static_cast<size_t>(i)]));
   }
 
   if (spec.force_oob) {
@@ -45,6 +51,22 @@ RunReport run_case(const CaseSpec& spec, double time_limit_ms, bool asan_build) 
   for (int s = 0; s < spec.steps; ++s) {
     leapfrog_step(g, spec.wave_speed, spec.dt);
   }
+
+  // 轮廓炸态：出现非有限值，或峰值相对初态爆涨。这是弦床事实，
+  // 与任何门的旁路无关——门可以被请求旁路，炸态不会消失。
+  double peak1 = 0.0;
+  bool nonfinite = false;
+  for (int i = 0; i < g.n_total; ++i) {
+    const double v = g.u[static_cast<size_t>(i)];
+    if (!std::isfinite(v)) {
+      nonfinite = true;
+    } else {
+      peak1 = std::max(peak1, std::abs(v));
+    }
+  }
+  const double baseline = std::max(1e-12, peak0);
+  const double amp_ceiling = std::max(10.0, 100.0 * spec.amp);
+  rep.cfl_blown = nonfinite || peak1 > 100.0 * baseline || peak1 > amp_ceiling;
 
   const double t_final = spec.dt * spec.steps;
   rep.energy1 = discrete_energy(g, spec.wave_speed, spec.dt);
@@ -75,7 +97,7 @@ RunReport run_case(const CaseSpec& spec, double time_limit_ms, bool asan_build) 
   rep.gate_time.note_zh = rep.gate_time.ok ? "耗时合规" : "耗时超限";
 
   rep.overall_ok = rep.gate_cfl.ok && rep.gate_energy.ok && rep.gate_error.ok &&
-                   rep.gate_time.ok && !spec.force_oob;
+                   rep.gate_time.ok && !spec.force_oob && !rep.cfl_blown;
 
   std::ostringstream oss;
   if (rep.overall_ok) {
@@ -83,6 +105,7 @@ RunReport run_case(const CaseSpec& spec, double time_limit_ms, bool asan_build) 
   } else {
     oss << "工况「" << spec.title_zh << "」未齐";
     if (!rep.gate_cfl.ok) oss << "；稳定比红";
+    if (rep.cfl_blown) oss << "；轮廓已炸";
     if (!rep.gate_energy.ok) oss << "；能量红";
     if (!rep.gate_error.ok) oss << "；对照红";
     if (!rep.gate_time.ok) oss << "；耗时红";

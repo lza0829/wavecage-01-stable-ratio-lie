@@ -61,15 +61,18 @@ export default function App() {
   const [catalog, setCatalog] = useState({ 工况: [], 演练: [] });
   const [caseId, setCaseId] = useState("sine_safe");
   const [drillId, setDrillId] = useState("drill_stable");
-  const [last, setLast] = useState(null);
-  const [gates, setGates] = useState(null);
+  const [caseView, setCaseView] = useState(null); // 选中工况的独立槽位
+  const [caseStates, setCaseStates] = useState({}); // 全工况槽位快照
   const [exportText, setExportText] = useState("");
+  const [records, setRecords] = useState([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [drillResult, setDrillResult] = useState(null);
 
-  const solve = last?.最近求解;
-  const asan = last?.最近安检;
+  const solve = caseView?.最近求解;
+  const asan = caseView?.最近安检;
+  const gates = caseView?.门闩;
+  const packagePass = caseView?.整包通过;
   const samples = solve?.位移抽样 || [];
   const path = useMemo(() => wavePath(samples), [samples]);
 
@@ -78,24 +81,51 @@ export default function App() {
     [catalog, caseId],
   );
 
-  const refresh = useCallback(async () => {
-    setErr("");
-    const [st, cat, lt, ex] = await Promise.all([
+  const refreshStatus = useCallback(async () => {
+    const [st, cat, states] = await Promise.all([
       api("/api/status"),
       api("/api/catalog"),
-      api("/api/last"),
-      api("/api/export"),
+      api("/api/cases/state"),
     ]);
     setStatus(st);
     setCatalog(cat);
-    setLast(lt);
-    setGates(lt.门闩);
-    setExportText(ex.文本 || "");
+    setCaseStates(states.工况 || {});
   }, []);
 
+  const loadCase = useCallback(
+    async (id) => {
+      setErr("");
+      try {
+        const v = await api(`/api/last?编号=${encodeURIComponent(id)}`);
+        setCaseView(v);
+      } catch (e) {
+        // 该工况尚无记录
+        setCaseView({ 工况编号: id, 最近求解: null, 最近安检: null, 门闩: null, 整包通过: false });
+      }
+      try {
+        const r = await api(`/api/cases/${encodeURIComponent(id)}/records?limit=10`);
+        setRecords(r.记录 || []);
+      } catch {
+        setRecords([]);
+      }
+    },
+    [],
+  );
+
+  const refreshAll = useCallback(async () => {
+    await refreshStatus();
+    const ex = await api("/api/export");
+    setExportText(ex.文本 || "");
+    await loadCase(caseId);
+  }, [refreshStatus, loadCase, caseId]);
+
   useEffect(() => {
-    refresh().catch((e) => setErr(String(e.message || e)));
-  }, [refresh]);
+    refreshStatus().catch((e) => setErr(String(e.message || e)));
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    loadCase(caseId).catch((e) => setErr(String(e.message || e)));
+  }, [loadCase, caseId]);
 
   const runSolve = async () => {
     setBusy(true);
@@ -105,8 +135,8 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({ 编号: caseId }),
       });
-      setGates(r.门闩);
-      await refresh();
+      await refreshAll();
+      setCaseView((prev) => ({ ...(prev || {}), 门闩: r.门闩, 整包通过: r.整包通过 }));
     } catch (e) {
       setErr(String(e.message || e));
     } finally {
@@ -122,8 +152,8 @@ export default function App() {
         method: "POST",
         body: JSON.stringify({ 编号: caseId }),
       });
-      setGates(r.门闩);
-      await refresh();
+      await refreshAll();
+      setCaseView((prev) => ({ ...(prev || {}), 门闩: r.门闩, 整包通过: r.整包通过 }));
     } catch (e) {
       setErr(String(e.message || e));
     } finally {
@@ -140,13 +170,17 @@ export default function App() {
         body: JSON.stringify({ 编号: drillId }),
       });
       setDrillResult(r);
-      setGates(r.门闩);
-      await refresh();
+      await refreshAll();
     } catch (e) {
       setErr(String(e.message || e));
     } finally {
       setBusy(false);
     }
+  };
+
+  const exportCurrent = async () => {
+    const ex = await api(`/api/export?编号=${encodeURIComponent(caseId)}`);
+    setExportText(ex.文本 || "");
   };
 
   const g = gates || {};
@@ -157,6 +191,8 @@ export default function App() {
     solve?.最大对照误差 != null
       ? Math.min(1, 1 - Math.min(1, Number(solve.最大对照误差) * 40))
       : 0;
+  const blown = !!solve?.轮廓炸态;
+  const cflOk = solve ? !!solve.稳定比通过 : null;
 
   return (
     <div className="lab">
@@ -168,20 +204,29 @@ export default function App() {
 
         <h3>弦册</h3>
         <ul className="case-list">
-          {(catalog.工况 || []).map((c) => (
-            <li key={c.编号}>
-              <button
-                type="button"
-                className={caseId === c.编号 ? "on" : ""}
-                onClick={() => setCaseId(c.编号)}
-              >
-                <span className="t">{c.标题}</span>
-                <span className="s">
-                  {c.边界} · {c.说明}
-                </span>
-              </button>
-            </li>
-          ))}
+          {(catalog.工况 || []).map((c) => {
+            const st = caseStates[c.编号];
+            const mark = st ? (st.整包通过 ? "●绿" : "●红") : "○未跑";
+            return (
+              <li key={c.编号}>
+                <button
+                  type="button"
+                  className={caseId === c.编号 ? "on" : ""}
+                  onClick={() => setCaseId(c.编号)}
+                >
+                  <span className="t">
+                    {c.标题}
+                    <em className={`case-mark ${st?.整包通过 ? "m-ok" : st ? "m-bad" : ""}`}>
+                      {mark}
+                    </em>
+                  </span>
+                  <span className="s">
+                    {c.边界} · {c.说明}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
         </ul>
 
         <div className="rail-actions">
@@ -191,7 +236,7 @@ export default function App() {
           <button type="button" className="ghost" disabled={busy} onClick={runAsan}>
             净化安检
           </button>
-          <button type="button" className="ghost" disabled={busy} onClick={() => refresh()}>
+          <button type="button" className="ghost" disabled={busy} onClick={() => refreshAll()}>
             重读弦况
           </button>
         </div>
@@ -212,15 +257,10 @@ export default function App() {
             <p>{currentCase?.说明 || "从左侧弦册点选一条弦。"}</p>
           </div>
           <div className="bench-actions">
-            <button
-              type="button"
-              className="ghost"
-              disabled={busy}
-              onClick={async () => {
-                const ex = await api("/api/export");
-                setExportText(ex.文本 || "");
-              }}
-            >
+            <span className={`pkg-badge ${packagePass ? "pkg-ok" : solve ? "pkg-bad" : ""}`}>
+              整包{solve ? (packagePass ? "通过" : "不通过（四门合取）") : "未跑"}
+            </span>
+            <button type="button" className="ghost" disabled={busy} onClick={exportCurrent}>
               写出弦况摘要
             </button>
           </div>
@@ -228,10 +268,10 @@ export default function App() {
 
         {err ? <div className="err">{err}</div> : null}
 
-        <div className="string-stage">
+        <div className={`string-stage ${blown ? "stage-blown" : ""}`}>
           <div className="cap">
-            <span>弦床 · 位移轮廓</span>
-            <span>{solve ? `格点抽样 ${samples.length}` : "尚未推进"}</span>
+            <span>弦床 · 位移轮廓{blown ? " · 轮廓已炸" : ""}</span>
+            <span>{solve ? `格点抽样 ${samples.length} · ${solve.记录时间 || ""}` : "尚未推进"}</span>
           </div>
           <svg className="wave-svg" viewBox="0 0 640 140" preserveAspectRatio="none">
             <line className="axis" x1="0" y1="70" x2="640" y2="70" />
@@ -253,6 +293,24 @@ export default function App() {
         )}
 
         <div className="note">{solve?.摘要 || status?.说明 || ""}</div>
+
+        <div className="records">
+          <h4>本工况可核记录（按时间先后）</h4>
+          {records.length ? (
+            <ol className="record-list">
+              {records.map((r) => (
+                <li key={`${r.记录时间}-${r.工况编号}`} className={r.稳定比通过 ? "r-ok" : "r-bad"}>
+                  <span className="rt">{r.记录时间}</span>
+                  <span>稳定比 {Number(r.稳定比).toFixed(3)}·{r.稳定比通过 ? "绿" : "红"}</span>
+                  <span>轮廓{r.轮廓炸态 ? "已炸" : "完好"}</span>
+                  <span>能量{r.能量通过 ? "绿" : "红"}·对照{r.对照通过 ? "绿" : "红"}</span>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div className="note">该工况暂无落盘记录。</div>
+          )}
+        </div>
       </main>
 
       <aside className="gates">
@@ -260,9 +318,15 @@ export default function App() {
         <Meter
           title="稳定比"
           value={solve?.稳定比 != null ? Number(solve.稳定比).toFixed(4) : null}
-          ok={solve ? !!solve.稳定比通过 : null}
+          ok={cflOk}
           ratio={solve ? (solve.稳定比通过 ? 0.85 : cflRatio) : 0}
         />
+        {blown ? (
+          <div className="blown-flag">
+            轮廓已炸 · 稳定比{cflOk ? "判绿（矛盾）" : "诚实红"}
+            {solve?.旁路请求 ? " · 旁路请求已被门闩拦下" : ""}
+          </div>
+        ) : null}
         <Meter
           title="能量漂移"
           value={solve?.能量漂移 != null ? Number(solve.能量漂移).toFixed(5) : null}
@@ -319,7 +383,8 @@ export default function App() {
           {drillResult ? (
             <>
               <p className="note" style={{ marginTop: "0.5rem" }}>
-                「{drillResult.演练?.标题}」{drillResult.演练通过 ? "通过" : "未过"}
+                「{drillResult.演练?.标题}」{drillResult.演练通过 ? "通过" : "未过"} ·{" "}
+                {drillResult.演练记录?.记录时间}
               </p>
               <ul className="checks">
                 {(drillResult.核对 || []).map((k) => (
